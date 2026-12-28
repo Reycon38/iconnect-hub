@@ -141,6 +141,140 @@ function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your 
 
 function AdminDashboard(){
   const {user,admin}=useContext(AuthContext);
+  const [articles,setArticles]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [editingId,setEditingId]=useState(null);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const emptyForm={
+    title:'',
+    category:'Technology & IT',
+    content:'',
+    image_url:'',
+    status:'draft'
+  };
+  const [form,setForm]=useState(emptyForm);
+
+  async function loadArticles(){
+    setLoading(true);
+    setError('');
+    try{
+      const result=await tablesDB.listRows({
+        databaseId:ids.database,
+        tableId:ids.articles,
+        queries:[
+          Query.orderDesc('created_at'),
+          Query.limit(100)
+        ]
+      });
+      setArticles(result.rows||[]);
+    }catch(err){
+      setError('Could not load articles: '+err.message);
+    }finally{
+      setLoading(false);
+    }
+  }
+
+  useEffect(()=>{
+    if(admin) loadArticles();
+  },[admin]);
+
+  function changeField(e){
+    setForm(current=>({...current,[e.target.name]:e.target.value}));
+  }
+
+  function editArticle(article){
+    setEditingId(article.$id);
+    setForm({
+      title:article.title||'',
+      category:article.category||'Technology & IT',
+      content:article.content||'',
+      image_url:article.image_url||'',
+      status:article.status||'draft'
+    });
+    setNotice('');
+    setError('');
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+
+  function cancelEdit(){
+    setEditingId(null);
+    setForm(emptyForm);
+    setError('');
+    setNotice('');
+  }
+
+  async function saveArticle(e){
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setNotice('');
+
+    const now=new Date().toISOString();
+    const data={
+      title:form.title.trim(),
+      category:form.category,
+      content:form.content.trim(),
+      image_url:form.image_url.trim(),
+      status:form.status,
+      author_id:user.$id,
+      updated_at:now
+    };
+
+    const permissions=form.status==='published'
+      ? [Permission.read(Role.any())]
+      : [];
+
+    try{
+      if(editingId){
+        await tablesDB.updateRow({
+          databaseId:ids.database,
+          tableId:ids.articles,
+          rowId:editingId,
+          data,
+          permissions
+        });
+        setNotice('Article updated successfully.');
+      }else{
+        await tablesDB.createRow({
+          databaseId:ids.database,
+          tableId:ids.articles,
+          rowId:ID.unique(),
+          data:{...data,created_at:now},
+          permissions
+        });
+        setNotice('Article created successfully.');
+      }
+
+      setEditingId(null);
+      setForm(emptyForm);
+      await loadArticles();
+    }catch(err){
+      setError('Could not save article: '+err.message);
+    }finally{
+      setSaving(false);
+    }
+  }
+
+  async function deleteArticle(article){
+    if(!window.confirm('Delete "'+article.title+'"? This cannot be undone.')) return;
+
+    setError('');
+    setNotice('');
+    try{
+      await tablesDB.deleteRow({
+        databaseId:ids.database,
+        tableId:ids.articles,
+        rowId:article.$id
+      });
+      setNotice('Article deleted successfully.');
+      if(editingId===article.$id) cancelEdit();
+      await loadArticles();
+    }catch(err){
+      setError('Could not delete article: '+err.message);
+    }
+  }
 
   if(!admin){
     return <section className="section"><div className="container empty">
@@ -154,17 +288,106 @@ function AdminDashboard(){
     <div className="container">
       <span className="eyebrow dark">ICONNECT HUB MANAGEMENT</span>
       <h1>Admin Dashboard</h1>
-      <p>Welcome, {user?.name || 'Administrator'}.</p>
+      <p>Welcome, {user?.name||'Administrator'}.</p>
+
       <div className="category-grid">
-        <div className="category-card"><h3>Articles</h3><p>Create and manage website articles.</p></div>
-        <div className="category-card"><h3>Jobs</h3><p>Publish and manage job opportunities.</p></div>
-        <div className="category-card"><h3>Messages</h3><p>Review messages submitted by visitors.</p></div>
-        <div className="category-card"><h3>Subscribers</h3><p>View newsletter subscribers.</p></div>
+        <div className="category-card">
+          <h3>Articles</h3>
+          <p>{articles.length} articles in the system.</p>
+        </div>
+        <div className="category-card">
+          <h3>Jobs</h3>
+          <p>Manage job opportunities.</p>
+        </div>
+        <div className="category-card">
+          <h3>Messages</h3>
+          <p>Review visitor messages.</p>
+        </div>
+        <div className="category-card">
+          <h3>Subscribers</h3>
+          <p>View newsletter subscribers.</p>
+        </div>
+      </div>
+
+      <div className="account-card" style={{marginTop:'32px'}}>
+        <h2>{editingId?'Edit article':'Create an article'}</h2>
+        <form onSubmit={saveArticle}>
+          <div className="form-group">
+            <label htmlFor="article-title">Article title</label>
+            <input id="article-title" name="title" value={form.title}
+              onChange={changeField} required maxLength={255}/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="article-category">Category</label>
+            <select id="article-category" name="category"
+              value={form.category} onChange={changeField} required>
+              <option>Technology &amp; IT</option>
+              <option>Jobs &amp; Careers</option>
+              <option>Education &amp; Learning</option>
+              <option>Gaming &amp; Entertainment</option>
+              <option>Free Online Tools</option>
+              <option>Digital Services &amp; Marketplace</option>
+            </select>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="article-image">Image URL (optional)</label>
+            <input id="article-image" name="image_url" type="url"
+              value={form.image_url} onChange={changeField}
+              placeholder="https://example.com/image.jpg"/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="article-content">Article content</label>
+            <textarea id="article-content" name="content"
+              value={form.content} onChange={changeField}
+              rows="10" required/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="article-status">Publication status</label>
+            <select id="article-status" name="status"
+              value={form.status} onChange={changeField}>
+              <option value="draft">Save as draft</option>
+              <option value="published">Publish article</option>
+            </select>
+          </div>
+
+          <button className="btn btn-primary" type="submit" disabled={saving}>
+            {saving?'Saving…':editingId?'Update article':'Save article'}
+          </button>
+          {editingId&&<button className="btn btn-outline" type="button"
+            onClick={cancelEdit} style={{marginLeft:'10px'}}>
+            Cancel editing
+          </button>}
+        </form>
+      </div>
+
+      {error&&<p role="alert" style={{color:'red',marginTop:'20px'}}>{error}</p>}
+      {notice&&<p role="status" style={{marginTop:'20px'}}>{notice}</p>}
+
+      <div style={{marginTop:'40px'}}>
+        <h2>Manage articles</h2>
+        {loading?<p>Loading articles…</p>:articles.length===0?
+          <p>No articles found. Create your first article above.</p>:
+          articles.map(article=><div className="category-card"
+            key={article.$id} style={{marginBottom:'14px'}}>
+            <h3>{article.title}</h3>
+            <p>{article.category} · <strong>{article.status}</strong></p>
+            <p>{(article.content||'').slice(0,180)}
+              {(article.content||'').length>180?'…':''}</p>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>editArticle(article)}>Edit</button>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>deleteArticle(article)}
+              style={{marginLeft:'10px'}}>Delete</button>
+          </div>)
+        }
       </div>
     </div>
   </section>;
 }
-
 export default function App(){
   const [user,setUser]=useState(null);
   const [admin,setAdmin]=useState(false);
@@ -190,7 +413,8 @@ export default function App(){
       <Route path="/login" element={<Login/>}/>
       <Route path="/account" element={loading?<div className="loading">Loading account…</div>:<Account/>}/>
       <Route path="/services" element={<Services/>}/>
-      <Route path="/admin" element={loading?<div className="loading">Checking administrator access…</div>:<AdminDashboard/>}/>\n      <Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/>
+      <Route path="/admin" element={loading?<div className="loading">Checking administrator access…</div>:<AdminDashboard/>}/>
+      <Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/>
     </Routes></main>
     <Footer/>
   </AuthContext.Provider>

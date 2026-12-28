@@ -237,7 +237,72 @@ function Login() {
   );
 }
 function Account(){const {user,refresh}=useContext(AuthContext);const nav=useNavigate();async function logout(){await account.deleteSession({sessionId:'current'});await refresh();nav('/');}if(!user)return <section className="auth-section"><div className="empty"><h3>You are not signed in</h3><p>Sign in to access your account.</p><Link className="btn btn-primary" to="/login">Sign in</Link></div></section>;return <section className="section"><div className="container account-card"><span className="eyebrow dark">YOUR ACCOUNT</span><h1>Welcome, {user.name||'member'}.</h1><p>{user.email}</p><p>Your account is connected to Appwrite Authentication.</p><button className="btn btn-outline" onClick={logout}>Sign out</button></div></section>}
-function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your digital skills." desc="A space for discovering digital services and connecting with people who can help."/><section className="section"><div className="container"><Empty icon={Sparkles} title="Marketplace coming soon" text="We are preparing the services directory. Check back as iConnect Hub grows."/></div></section></>}
+function Services(){
+  const [services,setServices]=useState([]);
+  const [search,setSearch]=useState('');
+  const [category,setCategory]=useState('All');
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+
+  useEffect(()=>{
+    listPublished(ids.services,100)
+      .then(setServices)
+      .catch(err=>setError(err.message))
+      .finally(()=>setLoading(false));
+  },[]);
+
+  const categories=['All',...new Set(services.map(s=>s.category).filter(Boolean))];
+  const filtered=services.filter(service=>{
+    const text=[service.title,service.category,service.provider,service.location,service.description].join(' ').toLowerCase();
+    return text.includes(search.toLowerCase()) &&
+      (category==='All'||service.category===category);
+  });
+
+  return <>
+    <PageHero tag="DIGITAL SERVICES" title="Discover digital services."
+      desc="Find skilled service providers, explore their offerings and connect directly."/>
+    <section className="section">
+      <div className="container">
+        <div className="marketplace-controls">
+          <input aria-label="Search services" placeholder="Search services, providers or locations..."
+            value={search} onChange={e=>setSearch(e.target.value)}/>
+          <select aria-label="Filter by category" value={category}
+            onChange={e=>setCategory(e.target.value)}>
+            {categories.map(item=><option key={item}>{item}</option>)}
+          </select>
+        </div>
+        {loading?<p>Loading services...</p>:error?
+          <p role="alert">Could not load services: {error}</p>:
+          filtered.length===0?
+            <Empty icon={Sparkles} title="No services found"
+              text="Try another search, or check back as more providers join iConnect Hub."/>:
+            <div className="service-grid">
+              {filtered.map(service=><article className="service-card" key={service.$id}>
+                {service.image_url&&<img src={service.image_url} alt={service.title}
+                  onError={e=>{e.currentTarget.style.display='none';}}/>}
+                <div className="service-card-content">
+                  <span className="eyebrow dark">{service.category}</span>
+                  <h2>{service.title}</h2>
+                  <p>{service.description}</p>
+                  <div className="service-meta">
+                    <span><strong>Provider:</strong> {service.provider}</span>
+                    <span><strong>Location:</strong> {service.location}</span>
+                    {service.price&&<span><strong>Price:</strong> {service.price}</span>}
+                  </div>
+                  <div className="service-contact">
+                    {service.contact_email&&<a className="btn btn-primary"
+                      href={'mailto:'+service.contact_email}>Email provider</a>}
+                    {service.contact_phone&&<a className="btn btn-outline"
+                      href={'tel:'+service.contact_phone}>Call provider</a>}
+                  </div>
+                </div>
+              </article>)}
+            </div>
+        }
+      </div>
+    </section>
+  </>;
+}
 
 function AdminDashboard(){
   const {user,admin}=useContext(AuthContext);
@@ -254,6 +319,26 @@ function AdminDashboard(){
   const [editingJobId,setEditingJobId]=useState(null);
   const [jobError,setJobError]=useState('');
   const [jobNotice,setJobNotice]=useState('');
+  const [services,setServices]=useState([]);
+  const [servicesLoading,setServicesLoading]=useState(true);
+  const [serviceSaving,setServiceSaving]=useState(false);
+  const [editingServiceId,setEditingServiceId]=useState(null);
+  const [serviceError,setServiceError]=useState('');
+  const [serviceNotice,setServiceNotice]=useState('');
+
+  const emptyServiceForm={
+    title:'',
+    category:'IT Support',
+    provider:'',
+    location:'',
+    description:'',
+    price:'',
+    contact_email:'',
+    contact_phone:'',
+    image_url:'',
+    status:'draft'
+  };
+  const [serviceForm,setServiceForm]=useState(emptyServiceForm);
 
   const emptyJobForm={
     title:'',
@@ -320,6 +405,23 @@ function AdminDashboard(){
     }
   }
 
+  async function loadServices(){
+    setServicesLoading(true);
+    setServiceError('');
+    try{
+      const result=await tablesDB.listRows({
+        databaseId:ids.database,
+        tableId:ids.services,
+        queries:[Query.orderDesc('created_at'),Query.limit(100)]
+      });
+      setServices(result.rows||[]);
+    }catch(err){
+      setServiceError('Could not load services: '+err.message);
+    }finally{
+      setServicesLoading(false);
+    }
+  }
+
   async function loadMessages(){
     setMessagesLoading(true);
     try{
@@ -370,6 +472,7 @@ function AdminDashboard(){
     if(admin){
       loadArticles();
       loadJobs();
+      loadServices();
       loadMessages();
       loadSubscribers();
     }
@@ -584,6 +687,113 @@ function AdminDashboard(){
     }
   }
 
+  function changeServiceField(e){
+    setServiceForm(current=>({...current,[e.target.name]:e.target.value}));
+  }
+
+  function editService(service){
+    setEditingServiceId(service.$id);
+    setServiceForm({
+      title:service.title||'',
+      category:service.category||'IT Support',
+      provider:service.provider||'',
+      location:service.location||'',
+      description:service.description||'',
+      price:service.price||'',
+      contact_email:service.contact_email||'',
+      contact_phone:service.contact_phone||'',
+      image_url:service.image_url||'',
+      status:service.status||'draft'
+    });
+    setServiceError('');
+    setServiceNotice('');
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+
+  function cancelServiceEdit(){
+    setEditingServiceId(null);
+    setServiceForm(emptyServiceForm);
+    setServiceError('');
+    setServiceNotice('');
+  }
+
+  async function saveService(e){
+    e.preventDefault();
+    setServiceSaving(true);
+    setServiceError('');
+    setServiceNotice('');
+
+    const now=new Date().toISOString();
+    const data={
+      title:serviceForm.title.trim(),
+      category:serviceForm.category,
+      provider:serviceForm.provider.trim(),
+      location:serviceForm.location.trim(),
+      description:serviceForm.description.trim(),
+      price:serviceForm.price.trim(),
+      contact_email:serviceForm.contact_email.trim(),
+      contact_phone:serviceForm.contact_phone.trim(),
+      image_url:serviceForm.image_url.trim(),
+      status:serviceForm.status,
+      author_id:user.$id,
+      ...(!editingServiceId?{created_at:now}:{})
+    };
+
+    const permissions=[
+      Permission.read(Role.team('6b32806600296a83d7c7')),
+      Permission.update(Role.team('6b32806600296a83d7c7')),
+      Permission.delete(Role.team('6b32806600296a83d7c7')),
+      ...(serviceForm.status==='published'?[Permission.read(Role.any())]:[])
+    ];
+
+    try{
+      if(editingServiceId){
+        await tablesDB.updateRow({
+          databaseId:ids.database,
+          tableId:ids.services,
+          rowId:editingServiceId,
+          data,
+          permissions
+        });
+        setServiceNotice('Service updated successfully.');
+      }else{
+        await tablesDB.createRow({
+          databaseId:ids.database,
+          tableId:ids.services,
+          rowId:ID.unique(),
+          data,
+          permissions
+        });
+        setServiceNotice('Service created successfully.');
+      }
+      setEditingServiceId(null);
+      setServiceForm(emptyServiceForm);
+      await loadServices();
+    }catch(err){
+      setServiceError('Could not save service: '+err.message);
+    }finally{
+      setServiceSaving(false);
+    }
+  }
+
+  async function deleteService(service){
+    if(!window.confirm('Delete "'+service.title+'"? This cannot be undone.')) return;
+    setServiceError('');
+    setServiceNotice('');
+    try{
+      await tablesDB.deleteRow({
+        databaseId:ids.database,
+        tableId:ids.services,
+        rowId:service.$id
+      });
+      setServiceNotice('Service deleted successfully.');
+      if(editingServiceId===service.$id) cancelServiceEdit();
+      await loadServices();
+    }catch(err){
+      setServiceError('Could not delete service: '+err.message);
+    }
+  }
+
   if(!admin){
     return <section className="section"><div className="container empty">
       <h2>Access denied</h2>
@@ -606,6 +816,10 @@ function AdminDashboard(){
         <div className="category-card">
           <h3>Jobs</h3>
           <p>{jobs.length} job listings in the system.</p>
+        </div>
+        <div className="category-card">
+          <h3>Services</h3>
+          <p>{services.length} service listings in the system.</p>
         </div>
         <div className="category-card">
           <h3>Messages</h3>
@@ -732,6 +946,105 @@ function AdminDashboard(){
             Cancel editing
           </button>}
         </form>
+      </div>
+
+      <div className="account-card" style={{marginTop:'32px'}}>
+        <h2>{editingServiceId?'Edit service':'Create a service listing'}</h2>
+        <form onSubmit={saveService}>
+          <div className="form-group">
+            <label htmlFor="service-title">Service title</label>
+            <input id="service-title" name="title" value={serviceForm.title}
+              onChange={changeServiceField} required maxLength={255}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-category">Category</label>
+            <select id="service-category" name="category"
+              value={serviceForm.category} onChange={changeServiceField} required>
+              <option>IT Support</option>
+              <option>Web Development</option>
+              <option>Graphic Design</option>
+              <option>CCTV Installation</option>
+              <option>Networking</option>
+              <option>Digital Marketing</option>
+              <option>Other</option>
+            </select>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-provider">Provider name</label>
+            <input id="service-provider" name="provider" value={serviceForm.provider}
+              onChange={changeServiceField} required maxLength={255}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-location">Location</label>
+            <input id="service-location" name="location" value={serviceForm.location}
+              onChange={changeServiceField} required maxLength={255}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-description">Description</label>
+            <textarea id="service-description" name="description"
+              value={serviceForm.description} onChange={changeServiceField}
+              rows="6" required maxLength={16000}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-price">Price or pricing details (optional)</label>
+            <input id="service-price" name="price" value={serviceForm.price}
+              onChange={changeServiceField} maxLength={100}
+              placeholder="e.g. From MWK 25,000"/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-email">Contact email (optional)</label>
+            <input id="service-email" name="contact_email" type="email"
+              value={serviceForm.contact_email} onChange={changeServiceField}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-phone">Contact phone (optional)</label>
+            <input id="service-phone" name="contact_phone"
+              value={serviceForm.contact_phone} onChange={changeServiceField}/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-image">Image URL (optional)</label>
+            <input id="service-image" name="image_url" type="url"
+              value={serviceForm.image_url} onChange={changeServiceField}
+              placeholder="https://example.com/image.jpg"/>
+          </div>
+          <div className="form-group">
+            <label htmlFor="service-status">Publication status</label>
+            <select id="service-status" name="status"
+              value={serviceForm.status} onChange={changeServiceField}>
+              <option value="draft">Save as draft</option>
+              <option value="published">Publish service</option>
+              <option value="closed">Close service</option>
+            </select>
+          </div>
+          <button className="btn btn-primary" type="submit" disabled={serviceSaving}>
+            {serviceSaving?'Saving…':editingServiceId?'Update service':'Save service'}
+          </button>
+          {editingServiceId&&<button className="btn btn-outline" type="button"
+            onClick={cancelServiceEdit} style={{marginLeft:'10px'}}>
+            Cancel editing
+          </button>}
+        </form>
+      </div>
+
+      {serviceError&&<p role="alert" style={{color:'red',marginTop:'20px'}}>{serviceError}</p>}
+      {serviceNotice&&<p role="status" style={{marginTop:'20px'}}>{serviceNotice}</p>}
+
+      <div style={{marginTop:'40px'}}>
+        <h2>Manage services</h2>
+        {servicesLoading?<p>Loading services…</p>:services.length===0?
+          <p>No services found. Create your first service above.</p>:
+          services.map(service=><div className="category-card"
+            key={service.$id} style={{marginBottom:'14px'}}>
+            <h3>{service.title}</h3>
+            <p>{service.category} · {service.provider} · {service.location} · <strong>{service.status}</strong></p>
+            <p>{(service.description||'').slice(0,180)}
+              {(service.description||'').length>180?'…':''}</p>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>editService(service)}>Edit</button>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>deleteService(service)} style={{marginLeft:'10px'}}>Delete</button>
+          </div>)
+        }
       </div>
 
       {jobError&&<p role="alert" style={{color:'red',marginTop:'20px'}}>{jobError}</p>}

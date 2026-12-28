@@ -32,6 +32,7 @@ export const ids = {
   profiles: import.meta.env.VITE_APPWRITE_PROFILES_TABLE_ID || 'profiles',
   articles: import.meta.env.VITE_APPWRITE_ARTICLES_TABLE_ID || 'articles',
   jobs: import.meta.env.VITE_APPWRITE_JOBS_TABLE_ID || 'jobs',
+  services: import.meta.env.VITE_APPWRITE_SERVICES_TABLE_ID || 'services',
   contact: import.meta.env.VITE_APPWRITE_CONTACT_TABLE_ID || 'contact_messages',
   newsletter: import.meta.env.VITE_APPWRITE_NEWSLETTER_TABLE_ID || 'newsletter_subscribers',
 };

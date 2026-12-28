@@ -1,4 +1,4 @@
-import { Client, Account, TablesDB, ID, Query } from 'appwrite';
+import { Client, Account, TablesDB, ID, Query, Permission, Role } from 'appwrite';
 
 const endpoint = import.meta.env.VITE_APPWRITE_ENDPOINT;
 const projectId = import.meta.env.VITE_APPWRITE_PROJECT_ID;
@@ -16,7 +16,7 @@ export const ids = {
   contact: import.meta.env.VITE_APPWRITE_CONTACT_TABLE_ID || 'contact_messages',
   newsletter: import.meta.env.VITE_APPWRITE_NEWSLETTER_TABLE_ID || 'newsletter_subscribers',
 };
-export { ID, Query };
+export { ID, Query, Permission, Role };
 
 export async function getCurrentUser() {
   try { return await account.get(); } catch { return null; }

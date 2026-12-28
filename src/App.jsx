@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { ArrowRight, BookOpen, BriefcaseBusiness, ChevronRight, CircleHelp, Code2, Compass, GraduationCap, Laptop, LogIn, Menu, MessageCircle, Newspaper, Search, ShieldCheck, Sparkles, Wrench, X } from 'lucide-react';
-import { account, configured, getCurrentUser, ids, tablesDB, ID, listPublished, Query } from './lib/appwrite';
+import { account, configured, getCurrentUser, ids, tablesDB, ID, listPublished, Query, Permission, Role } from './lib/appwrite';
 
 const AuthContext = createContext({ user: null, refresh: async()=>{} });
 const categories = [
@@ -25,7 +25,113 @@ function Notice(){return <div className="notice"><CircleHelp size={18}/><span>Ap
 function Empty({icon:Icon,title,text}){return <div className="empty"><span><Icon size={28}/></span><h3>{title}</h3><p>{text}</p></div>}
 function About(){return <><PageHero tag="ABOUT ICONNECT HUB" title="A place to discover, learn and connect." desc="iConnect Hub brings useful digital information, opportunities and tools together in one accessible platform."/><section className="section"><div className="container about-layout"><div><span className="eyebrow dark">OUR PURPOSE</span><h2>Making digital opportunities easier to find.</h2><p>From practical technology guidance to career opportunities and learning resources, iConnect Hub is designed to help people move forward with confidence.</p><p>We are building a welcoming digital space for Malawi and a wider global audience — useful, accessible and always growing.</p></div><div className="about-panel"><div><Sparkles/><b>Discover</b><span>Explore ideas and useful resources.</span></div><div><BookOpen/><b>Learn</b><span>Build knowledge and practical skills.</span></div><div><MessageCircle/><b>Connect</b><span>Find services, people and opportunities.</span></div></div></div></section></>}
 function Contact(){const [form,setForm]=useState({name:'',email:'',subject:'',message:''});const [status,setStatus]=useState('');async function submit(e){e.preventDefault();setStatus('');if(!configured){setStatus('Appwrite connection is not configured yet.');return;}try{await tablesDB.createRow({databaseId:ids.database,tableId:ids.contact,rowId:ID.unique(),data:{...form,created_at:new Date().toISOString()}});setForm({name:'',email:'',subject:'',message:''});setStatus('Your message has been sent. Thank you!');}catch(err){setStatus(err.message||'Could not send your message. Please try again.');}}return <><PageHero tag="GET IN TOUCH" title="We would love to hear from you." desc="Have a question, suggestion or partnership idea? Send the iConnect Hub team a message."/><section className="section"><div className="container contact-layout"><div><h2>Let's start a conversation.</h2><p>Use the form to share your question or feedback. We appreciate hearing from our community.</p><div className="contact-note"><MessageCircle/><div><b>Community first</b><span>Your feedback helps make iConnect Hub better.</span></div></div></div><form className="form-card" onSubmit={submit}><label>Your name<input required value={form.name} onChange={e=>setForm({...form,name:e.target.value})}/></label><label>Email address<input type="email" required value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label><label>Subject<input required value={form.subject} onChange={e=>setForm({...form,subject:e.target.value})}/></label><label>Message<textarea required rows="5" value={form.message} onChange={e=>setForm({...form,message:e.target.value})}/></label><button className="btn btn-primary">Send message <ArrowRight size={16}/></button>{status&&<p className="form-status">{status}</p>}</form></div></section></>}
-function Login(){const {refresh}=useContext(AuthContext);const [mode,setMode]=useState('login');const [email,setEmail]=useState('');const [password,setPassword]=useState('');const [name,setName]=useState('');const [error,setError]=useState('');const nav=useNavigate();async function submit(e){e.preventDefault();setError('');if(!configured){setError('Appwrite database ID is not configured yet.');return;}try{if(mode==='register'){await account.create({userId:ID.unique(),email,password,name});await account.createEmailPasswordSession({email,password});}else{await account.createEmailPasswordSession({email,password});}await refresh();nav('/account');}catch(err){setError(err.message||'Authentication failed.');}}return <section className="auth-section"><form className="form-card auth-card" onSubmit={submit}><span className="eyebrow dark">WELCOME TO ICONNECT HUB</span><h1>{mode==='login'?'Welcome back':'Create your account'}</h1><p>{mode==='login'?'Sign in to continue.':'Join the iConnect Hub community.'}</p>{mode==='register'&&<label>Full name<input required value={name} onChange={e=>setName(e.target.value)}/></label>}<label>Email address<input type="email" required value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Password<input type="password" minLength="8" required value={password} onChange={e=>setPassword(e.target.value)}/></label><button className="btn btn-primary full">{mode==='login'?'Sign in':'Create account'} <ArrowRight size={16}/></button>{error&&<p className="form-status">{error}</p>}<p className="switch-auth">{mode==='login'?"New to iConnect Hub?":"Already have an account?"} <button type="button" onClick={()=>setMode(mode==='login'?'register':'login')}>{mode==='login'?'Create account':'Sign in'}</button></p></form></section>}
+async function ensureProfile(user, fallbackName = '') {
+  try {
+    await tablesDB.getRow({
+      databaseId: ids.database,
+      tableId: ids.profiles,
+      rowId: user.$id
+    });
+  } catch (error) {
+    if (error.code !== 404) throw error;
+
+    await tablesDB.createRow({
+      databaseId: ids.database,
+      tableId: ids.profiles,
+      rowId: user.$id,
+      data: {
+        user_id: user.$id,
+        name: user.name || fallbackName || 'Member',
+        email: user.email,
+        role: 'user',
+        created_at: new Date().toISOString()
+      },
+      permissions: [
+        Permission.read(Role.user(user.$id)),
+        Permission.update(Role.user(user.$id))
+      ]
+    });
+  }
+}
+
+function Login() {
+  const { refresh } = useContext(AuthContext);
+  const [mode, setMode] = useState('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const nav = useNavigate();
+
+  async function submit(e) {
+    e.preventDefault();
+    setError('');
+
+    if (!configured) {
+      setError('Appwrite database ID is not configured yet.');
+      return;
+    }
+
+    try {
+      if (mode === 'register') {
+        await account.create({
+          userId: ID.unique(),
+          email,
+          password,
+          name
+        });
+      }
+
+      await account.createEmailPasswordSession({ email, password });
+
+      const user = await account.get();
+      await ensureProfile(user, name);
+
+      await refresh();
+      nav('/account');
+    } catch (err) {
+      setError(err.message || 'Authentication failed.');
+    }
+  }
+
+  return (
+    <section className="auth-section">
+      <form className="form-card auth-card" onSubmit={submit}>
+        <span className="eyebrow dark">WELCOME TO ICONNECT HUB</span>
+        <h1>{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>
+        <p>{mode === 'login' ? 'Sign in to continue.' : 'Join the iConnect Hub community.'}</p>
+
+        {mode === 'register' && (
+          <label>Full name
+            <input required value={name} onChange={e => setName(e.target.value)} />
+          </label>
+        )}
+
+        <label>Email address
+          <input type="email" required value={email} onChange={e => setEmail(e.target.value)} />
+        </label>
+
+        <label>Password
+          <input type="password" minLength="8" required value={password} onChange={e => setPassword(e.target.value)} />
+        </label>
+
+        <button className="btn btn-primary full">
+          {mode === 'login' ? 'Sign in' : 'Create account'} <ArrowRight size={16}/>
+        </button>
+
+        {error && <p className="form-status">{error}</p>}
+
+        <p className="switch-auth">
+          {mode === 'login' ? "New to iConnect Hub?" : "Already have an account?"}
+          {' '}
+          <button type="button" onClick={() => setMode(mode === 'login' ? 'register' : 'login')}>
+            {mode === 'login' ? 'Create account' : 'Sign in'}
+          </button>
+        </p>
+      </form>
+    </section>
+  );
+}
 function Account(){const {user,refresh}=useContext(AuthContext);const nav=useNavigate();async function logout(){await account.deleteSession({sessionId:'current'});await refresh();nav('/');}if(!user)return <section className="auth-section"><div className="empty"><h3>You are not signed in</h3><p>Sign in to access your account.</p><Link className="btn btn-primary" to="/login">Sign in</Link></div></section>;return <section className="section"><div className="container account-card"><span className="eyebrow dark">YOUR ACCOUNT</span><h1>Welcome, {user.name||'member'}.</h1><p>{user.email}</p><p>Your account is connected to Appwrite Authentication.</p><button className="btn btn-outline" onClick={logout}>Sign out</button></div></section>}
 function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your digital skills." desc="A space for discovering digital services and connecting with people who can help."/><section className="section"><div className="container"><Empty icon={Sparkles} title="Marketplace coming soon" text="We are preparing the services directory. Check back as iConnect Hub grows."/></div></section></>}
 export default function App(){const [user,setUser]=useState(null);const [loading,setLoading]=useState(true);async function refresh(){setUser(await getCurrentUser());}useEffect(()=>{refresh().finally(()=>setLoading(false))},[]);return <AuthContext.Provider value={{user,refresh}}><Header/><main><Routes><Route path="/" element={<Home/>}/><Route path="/explore" element={<Explore/>}/><Route path="/jobs" element={<Jobs/>}/><Route path="/tools" element={<Tools/>}/><Route path="/about" element={<About/>}/><Route path="/contact" element={<Contact/>}/><Route path="/login" element={<Login/>}/><Route path="/account" element={loading?<div className="loading">Loading account…</div>:<Account/>}/><Route path="/services" element={<Services/>}/><Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/></Routes></main><Footer/></AuthContext.Provider>}

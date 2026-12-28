@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
 import { ArrowRight, BookOpen, BriefcaseBusiness, ChevronRight, CircleHelp, Code2, Compass, GraduationCap, Laptop, LogIn, Menu, MessageCircle, Newspaper, Search, ShieldCheck, Sparkles, Wrench, X } from 'lucide-react';
-import { account, configured, getCurrentUser, ids, tablesDB, ID, listPublished, Query, Permission, Role } from './lib/appwrite';
+import { account, configured, getCurrentUser, isAdmin, ids, tablesDB, ID, listPublished, Query, Permission, Role } from './lib/appwrite';
 
 const AuthContext = createContext({ user: null, refresh: async()=>{} });
 const categories = [
@@ -12,7 +12,11 @@ const categories = [
   {icon: Wrench, title:'Free Online Tools', desc:'Useful tools for everyday digital tasks', color:'pink', href:'/tools'},
   {icon: Sparkles, title:'Digital Services & Marketplace', desc:'Find and showcase digital services', color:'yellow', href:'/services'},
 ];
-function Header(){const {user}=useContext(AuthContext);const [open,setOpen]=useState(false);return <header className="header"><div className="container nav-wrap"><Link to="/" className="brand"><span className="brand-mark">i</span><span>iConnect <b>Hub</b></span></Link><button className="mobile-menu" onClick={()=>setOpen(!open)} aria-label="Toggle navigation">{open?<X/>:<Menu/>}</button><nav className={open?'nav open':'nav'}><NavLink to="/explore">Explore</NavLink><NavLink to="/jobs">Jobs</NavLink><NavLink to="/tools">Free tools</NavLink><NavLink to="/about">About</NavLink><NavLink to="/contact">Contact</NavLink>{user?<Link className="nav-cta" to="/account">My account</Link>:<Link className="nav-cta" to="/login"><LogIn size={16}/> Sign in</Link>}</nav></div></header>}
+function Header(){
+  const {user,admin}=useContext(AuthContext);
+  const [open,setOpen]=useState(false);
+  return <header className="header"><div className="container nav-wrap"><Link to="/" className="brand"><span className="brand-mark">i</span><span>iConnect <b>Hub</b></span></Link><button className="mobile-menu" onClick={()=>setOpen(!open)} aria-label="Toggle navigation">{open?<X/>:<Menu/>}</button><nav className={open?'nav open':'nav'}><NavLink to="/explore">Explore</NavLink><NavLink to="/jobs">Jobs</NavLink><NavLink to="/tools">Free tools</NavLink><NavLink to="/about">About</NavLink><NavLink to="/contact">Contact</NavLink>{admin&&<Link className="nav-cta" to="/admin">Admin Dashboard</Link>}{user?<Link className="nav-cta" to="/account">My account</Link>:<Link className="nav-cta" to="/login"><LogIn size={16}/> Sign in</Link>}</nav></div></header>
+}
 function Footer(){return <footer className="footer"><div className="container footer-grid"><div><Link to="/" className="brand footer-brand"><span className="brand-mark">i</span><span>iConnect <b>Hub</b></span></Link><p>Discover. Learn. Connect.<br/>A digital hub for ideas, opportunities and practical tools.</p></div><div><b>Explore</b><Link to="/explore">Articles & guides</Link><Link to="/jobs">Jobs & careers</Link><Link to="/tools">Free tools</Link></div><div><b>iConnect Hub</b><Link to="/about">About us</Link><Link to="/contact">Contact</Link><Link to="/login">Member sign in</Link></div><div><b>Stay connected</b><p>Get useful updates and opportunities in your inbox.</p><Newsletter/></div></div><div className="container copyright">© {new Date().getFullYear()} iConnect Hub. Built for Malawi and the world.</div></footer>}
 function Newsletter(){const [email,setEmail]=useState('');const [msg,setMsg]=useState('');async function submit(e){e.preventDefault();setMsg('');if(!configured){setMsg('Connect your Appwrite database to activate subscriptions.');return;}try{await tablesDB.createRow({databaseId:ids.database,tableId:ids.newsletter,rowId:ID.unique(),data:{email,created_at:new Date().toISOString()}});setEmail('');setMsg('You are subscribed. Thank you!');}catch(err){setMsg(err.message||'Could not subscribe. Please try again.');}}return <form className="newsletter" onSubmit={submit}><input type="email" required placeholder="Your email address" value={email} onChange={e=>setEmail(e.target.value)}/><button aria-label="Subscribe"><ArrowRight size={18}/></button>{msg&&<small>{msg}</small>}</form>}
 function Home(){return <><section className="hero"><div className="hero-glow glow-one"/><div className="hero-glow glow-two"/><div className="container hero-grid"><div className="hero-copy"><span className="eyebrow"><Sparkles size={14}/> YOUR DIGITAL DISCOVERY PLATFORM</span><h1>Connect to what<br/> <span>moves you forward.</span></h1><p className="hero-text">Explore technology, discover career opportunities, build new skills and find digital tools — all in one place.</p><div className="hero-actions"><Link className="btn btn-primary" to="/explore">Explore the hub <ArrowRight size={17}/></Link><Link className="btn btn-ghost" to="/about">Discover iConnect Hub</Link></div><div className="hero-proof"><span><ShieldCheck size={16}/> Practical resources</span><span><CircleHelp size={16}/> Made to help you grow</span></div></div><div className="hero-art"><div className="art-orbit orbit-a"/><div className="art-orbit orbit-b"/><div className="art-core"><span>i</span></div><div className="float-card float-top"><Code2/><div><b>Technology</b><small>Learn & build</small></div></div><div className="float-card float-right"><BriefcaseBusiness/><div><b>Opportunities</b><small>Find your next step</small></div></div><div className="float-card float-bottom"><GraduationCap/><div><b>Knowledge</b><small>Grow every day</small></div></div><div className="art-dot dot-a"/><div className="art-dot dot-b"/></div></div></section><section className="section"><div className="container"><div className="section-head"><div><span className="eyebrow dark">EXPLORE YOUR INTERESTS</span><h2>One hub. Many possibilities.</h2><p>Find the information and resources you need to take your next step.</p></div><Link className="text-link" to="/explore">Explore all <ArrowRight size={16}/></Link></div><div className="category-grid">{categories.map(({icon:Icon,title,desc,color,href})=><Link to={href} className="category-card" key={title}><span className={'category-icon '+color}><Icon size={22}/></span><h3>{title}</h3><p>{desc}</p><span className="card-arrow"><ArrowRight size={17}/></span></Link>)}</div></div></section><section className="cta-band"><div className="container cta-inner"><div><span className="eyebrow">START EXPLORING</span><h2>Your next opportunity could be one click away.</h2><p>Browse resources, learn something useful and stay connected.</p></div><Link className="btn btn-light" to="/explore">Get started <ArrowRight size={17}/></Link></div></section></>}
@@ -134,4 +138,33 @@ function Login() {
 }
 function Account(){const {user,refresh}=useContext(AuthContext);const nav=useNavigate();async function logout(){await account.deleteSession({sessionId:'current'});await refresh();nav('/');}if(!user)return <section className="auth-section"><div className="empty"><h3>You are not signed in</h3><p>Sign in to access your account.</p><Link className="btn btn-primary" to="/login">Sign in</Link></div></section>;return <section className="section"><div className="container account-card"><span className="eyebrow dark">YOUR ACCOUNT</span><h1>Welcome, {user.name||'member'}.</h1><p>{user.email}</p><p>Your account is connected to Appwrite Authentication.</p><button className="btn btn-outline" onClick={logout}>Sign out</button></div></section>}
 function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your digital skills." desc="A space for discovering digital services and connecting with people who can help."/><section className="section"><div className="container"><Empty icon={Sparkles} title="Marketplace coming soon" text="We are preparing the services directory. Check back as iConnect Hub grows."/></div></section></>}
-export default function App(){const [user,setUser]=useState(null);const [loading,setLoading]=useState(true);async function refresh(){setUser(await getCurrentUser());}useEffect(()=>{refresh().finally(()=>setLoading(false))},[]);return <AuthContext.Provider value={{user,refresh}}><Header/><main><Routes><Route path="/" element={<Home/>}/><Route path="/explore" element={<Explore/>}/><Route path="/jobs" element={<Jobs/>}/><Route path="/tools" element={<Tools/>}/><Route path="/about" element={<About/>}/><Route path="/contact" element={<Contact/>}/><Route path="/login" element={<Login/>}/><Route path="/account" element={loading?<div className="loading">Loading account…</div>:<Account/>}/><Route path="/services" element={<Services/>}/><Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/></Routes></main><Footer/></AuthContext.Provider>}
+export default function App(){
+  const [user,setUser]=useState(null);
+  const [admin,setAdmin]=useState(false);
+  const [loading,setLoading]=useState(true);
+
+  async function refresh(){
+    const currentUser=await getCurrentUser();
+    setUser(currentUser);
+    setAdmin(currentUser ? await isAdmin(currentUser) : false);
+  }
+
+  useEffect(()=>{refresh().finally(()=>setLoading(false))},[]);
+
+  return <AuthContext.Provider value={{user,admin,refresh}}>
+    <Header/>
+    <main><Routes>
+      <Route path="/" element={<Home/>}/>
+      <Route path="/explore" element={<Explore/>}/>
+      <Route path="/jobs" element={<Jobs/>}/>
+      <Route path="/tools" element={<Tools/>}/>
+      <Route path="/about" element={<About/>}/>
+      <Route path="/contact" element={<Contact/>}/>
+      <Route path="/login" element={<Login/>}/>
+      <Route path="/account" element={loading?<div className="loading">Loading account…</div>:<Account/>}/>
+      <Route path="/services" element={<Services/>}/>
+      <Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/>
+    </Routes></main>
+    <Footer/>
+  </AuthContext.Provider>
+}

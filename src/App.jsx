@@ -138,6 +138,33 @@ function Login() {
 }
 function Account(){const {user,refresh}=useContext(AuthContext);const nav=useNavigate();async function logout(){await account.deleteSession({sessionId:'current'});await refresh();nav('/');}if(!user)return <section className="auth-section"><div className="empty"><h3>You are not signed in</h3><p>Sign in to access your account.</p><Link className="btn btn-primary" to="/login">Sign in</Link></div></section>;return <section className="section"><div className="container account-card"><span className="eyebrow dark">YOUR ACCOUNT</span><h1>Welcome, {user.name||'member'}.</h1><p>{user.email}</p><p>Your account is connected to Appwrite Authentication.</p><button className="btn btn-outline" onClick={logout}>Sign out</button></div></section>}
 function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your digital skills." desc="A space for discovering digital services and connecting with people who can help."/><section className="section"><div className="container"><Empty icon={Sparkles} title="Marketplace coming soon" text="We are preparing the services directory. Check back as iConnect Hub grows."/></div></section></>}
+
+function AdminDashboard(){
+  const {user,admin}=useContext(AuthContext);
+
+  if(!admin){
+    return <section className="section"><div className="container empty">
+      <h2>Access denied</h2>
+      <p>You are not authorised to access the administration area.</p>
+      <Link className="btn btn-primary" to="/">Return home</Link>
+    </div></section>;
+  }
+
+  return <section className="section">
+    <div className="container">
+      <span className="eyebrow dark">ICONNECT HUB MANAGEMENT</span>
+      <h1>Admin Dashboard</h1>
+      <p>Welcome, {user?.name || 'Administrator'}.</p>
+      <div className="category-grid">
+        <div className="category-card"><h3>Articles</h3><p>Create and manage website articles.</p></div>
+        <div className="category-card"><h3>Jobs</h3><p>Publish and manage job opportunities.</p></div>
+        <div className="category-card"><h3>Messages</h3><p>Review messages submitted by visitors.</p></div>
+        <div className="category-card"><h3>Subscribers</h3><p>View newsletter subscribers.</p></div>
+      </div>
+    </div>
+  </section>;
+}
+
 export default function App(){
   const [user,setUser]=useState(null);
   const [admin,setAdmin]=useState(false);
@@ -163,7 +190,7 @@ export default function App(){
       <Route path="/login" element={<Login/>}/>
       <Route path="/account" element={loading?<div className="loading">Loading account…</div>:<Account/>}/>
       <Route path="/services" element={<Services/>}/>
-      <Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/>
+      <Route path="/admin" element={loading?<div className="loading">Checking administrator access…</div>:<AdminDashboard/>}/>\n      <Route path="*" element={<PageHero tag="NOT FOUND" title="Page not found" desc="The page you are looking for does not exist."/>}/>
     </Routes></main>
     <Footer/>
   </AuthContext.Provider>

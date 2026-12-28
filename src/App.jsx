@@ -142,7 +142,25 @@ function Services(){return <><PageHero tag="DIGITAL SERVICES" title="Share your 
 function AdminDashboard(){
   const {user,admin}=useContext(AuthContext);
   const [articles,setArticles]=useState([]);
+  const [jobs,setJobs]=useState([]);
   const [loading,setLoading]=useState(true);
+  const [jobsLoading,setJobsLoading]=useState(true);
+  const [jobSaving,setJobSaving]=useState(false);
+  const [editingJobId,setEditingJobId]=useState(null);
+  const [jobError,setJobError]=useState('');
+  const [jobNotice,setJobNotice]=useState('');
+
+  const emptyJobForm={
+    title:'',
+    company:'',
+    location:'',
+    description:'',
+    application_url:'',
+    deadline:'',
+    status:'draft'
+  };
+
+  const [jobForm,setJobForm]=useState(emptyJobForm);
   const [saving,setSaving]=useState(false);
   const [editingId,setEditingId]=useState(null);
   const [error,setError]=useState('');
@@ -176,8 +194,32 @@ function AdminDashboard(){
     }
   }
 
+
+  async function loadJobs(){
+    setJobsLoading(true);
+    setJobError('');
+    try{
+      const result=await tablesDB.listRows({
+        databaseId:ids.database,
+        tableId:ids.jobs,
+        queries:[
+          Query.orderDesc('created_at'),
+          Query.limit(100)
+        ]
+      });
+      setJobs(result.rows||[]);
+    }catch(err){
+      setJobError('Could not load jobs: '+err.message);
+    }finally{
+      setJobsLoading(false);
+    }
+  }
+
   useEffect(()=>{
-    if(admin) loadArticles();
+    if(admin){
+      loadArticles();
+      loadJobs();
+    }
   },[admin]);
 
   function changeField(e){
@@ -222,9 +264,14 @@ function AdminDashboard(){
       updated_at:now
     };
 
-    const permissions=form.status==='published'
-      ? [Permission.read(Role.any())]
-      : [];
+    const permissions=[
+      Permission.read(Role.team('6b32806600296a83d7c7')),
+      Permission.update(Role.team('6b32806600296a83d7c7')),
+      Permission.delete(Role.team('6b32806600296a83d7c7')),
+      ...(form.status==='published'
+        ? [Permission.read(Role.any())]
+        : [])
+    ];
 
     try{
       if(editingId){
@@ -276,6 +323,114 @@ function AdminDashboard(){
     }
   }
 
+  function changeJobField(e){
+    setJobForm(current=>({...current,[e.target.name]:e.target.value}));
+  }
+
+  function editJob(job){
+    setEditingJobId(job.$id);
+    setJobForm({
+      title:job.title||'',
+      company:job.company||'',
+      location:job.location||'',
+      description:job.description||'',
+      application_url:job.application_url||'',
+      deadline:job.deadline?job.deadline.slice(0,10):'',
+      status:job.status||'draft'
+    });
+    setJobError('');
+    setJobNotice('');
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
+
+  function cancelJobEdit(){
+    setEditingJobId(null);
+    setJobForm(emptyJobForm);
+    setJobError('');
+    setJobNotice('');
+  }
+
+  async function saveJob(e){
+    e.preventDefault();
+    setJobSaving(true);
+    setJobError('');
+    setJobNotice('');
+
+    const now=new Date().toISOString();
+    const data={
+      title:jobForm.title.trim(),
+      company:jobForm.company.trim(),
+      location:jobForm.location.trim(),
+      description:jobForm.description.trim(),
+      application_url:jobForm.application_url.trim(),
+      status:jobForm.status,
+      author_id:user.$id,
+      ...(jobForm.deadline
+        ? {deadline:new Date(jobForm.deadline+'T23:59:59').toISOString()}
+        : {}),
+      ...(!editingJobId?{created_at:now}:{})
+    };
+
+    const permissions=[
+      Permission.read(Role.team('6b32806600296a83d7c7')),
+      Permission.update(Role.team('6b32806600296a83d7c7')),
+      Permission.delete(Role.team('6b32806600296a83d7c7')),
+      ...(jobForm.status==='published'
+        ? [Permission.read(Role.any())]
+        : [])
+    ];
+
+    try{
+      if(editingJobId){
+        await tablesDB.updateRow({
+          databaseId:ids.database,
+          tableId:ids.jobs,
+          rowId:editingJobId,
+          data,
+          permissions
+        });
+        setJobNotice('Job updated successfully.');
+      }else{
+        await tablesDB.createRow({
+          databaseId:ids.database,
+          tableId:ids.jobs,
+          rowId:ID.unique(),
+          data,
+          permissions
+        });
+        setJobNotice('Job created successfully.');
+      }
+
+      setEditingJobId(null);
+      setJobForm(emptyJobForm);
+      await loadJobs();
+    }catch(err){
+      setJobError('Could not save job: '+err.message);
+    }finally{
+      setJobSaving(false);
+    }
+  }
+
+  async function deleteJob(job){
+    if(!window.confirm('Delete "'+job.title+'"? This cannot be undone.')) return;
+
+    setJobError('');
+    setJobNotice('');
+
+    try{
+      await tablesDB.deleteRow({
+        databaseId:ids.database,
+        tableId:ids.jobs,
+        rowId:job.$id
+      });
+      setJobNotice('Job deleted successfully.');
+      if(editingJobId===job.$id) cancelJobEdit();
+      await loadJobs();
+    }catch(err){
+      setJobError('Could not delete job: '+err.message);
+    }
+  }
+
   if(!admin){
     return <section className="section"><div className="container empty">
       <h2>Access denied</h2>
@@ -297,7 +452,7 @@ function AdminDashboard(){
         </div>
         <div className="category-card">
           <h3>Jobs</h3>
-          <p>Manage job opportunities.</p>
+          <p>{jobs.length} job listings in the system.</p>
         </div>
         <div className="category-card">
           <h3>Messages</h3>
@@ -362,6 +517,90 @@ function AdminDashboard(){
             Cancel editing
           </button>}
         </form>
+      </div>
+
+
+      <div className="account-card" style={{marginTop:'32px'}}>
+        <h2>{editingJobId?'Edit job':'Create a job opportunity'}</h2>
+        <form onSubmit={saveJob}>
+          <div className="form-group">
+            <label htmlFor="job-title">Job title</label>
+            <input id="job-title" name="title" value={jobForm.title}
+              onChange={changeJobField} required maxLength={255}/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-company">Company</label>
+            <input id="job-company" name="company" value={jobForm.company}
+              onChange={changeJobField} required maxLength={255}/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-location">Location</label>
+            <input id="job-location" name="location" value={jobForm.location}
+              onChange={changeJobField} required maxLength={255}/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-description">Job description</label>
+            <textarea id="job-description" name="description"
+              value={jobForm.description} onChange={changeJobField}
+              rows="7" required/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-application">Application URL (optional)</label>
+            <input id="job-application" name="application_url" type="url"
+              value={jobForm.application_url} onChange={changeJobField}
+              placeholder="https://example.com/apply"/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-deadline">Application deadline (optional)</label>
+            <input id="job-deadline" name="deadline" type="date"
+              value={jobForm.deadline} onChange={changeJobField}/>
+          </div>
+
+          <div className="form-group">
+            <label htmlFor="job-status">Publication status</label>
+            <select id="job-status" name="status"
+              value={jobForm.status} onChange={changeJobField}>
+              <option value="draft">Save as draft</option>
+              <option value="published">Publish job</option>
+              <option value="closed">Close job</option>
+            </select>
+          </div>
+
+          <button className="btn btn-primary" type="submit" disabled={jobSaving}>
+            {jobSaving?'Saving…':editingJobId?'Update job':'Save job'}
+          </button>
+          {editingJobId&&<button className="btn btn-outline" type="button"
+            onClick={cancelJobEdit} style={{marginLeft:'10px'}}>
+            Cancel editing
+          </button>}
+        </form>
+      </div>
+
+      {jobError&&<p role="alert" style={{color:'red',marginTop:'20px'}}>{jobError}</p>}
+      {jobNotice&&<p role="status" style={{marginTop:'20px'}}>{jobNotice}</p>}
+
+      <div style={{marginTop:'40px'}}>
+        <h2>Manage jobs</h2>
+        {jobsLoading?<p>Loading jobs…</p>:jobs.length===0?
+          <p>No jobs found. Create your first job above.</p>:
+          jobs.map(job=><div className="category-card"
+            key={job.$id} style={{marginBottom:'14px'}}>
+            <h3>{job.title}</h3>
+            <p>{job.company} · {job.location} · <strong>{job.status}</strong></p>
+            <p>{(job.description||'').slice(0,180)}
+              {(job.description||'').length>180?'…':''}</p>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>editJob(job)}>Edit</button>
+            <button className="btn btn-outline" type="button"
+              onClick={()=>deleteJob(job)}
+              style={{marginLeft:'10px'}}>Delete</button>
+          </div>)
+        }
       </div>
 
       {error&&<p role="alert" style={{color:'red',marginTop:'20px'}}>{error}</p>}
